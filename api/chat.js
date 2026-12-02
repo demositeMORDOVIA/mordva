@@ -65,7 +65,11 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Используйте POST-запрос." });
   }
 
-  const apiKey = (process.env.OPENROUTER_API_KEY || "").trim();
+  // Убираем пробелы/переносы/невидимые символы — из-за них Node даёт ERR_INVALID_CHAR
+  const apiKey = String(process.env.OPENROUTER_API_KEY || "")
+    .replace(/^\s+|\s+$/g, "")
+    .replace(/[\r\n\t]/g, "")
+    .replace(/[^\x20-\x7E]/g, "");
   if (!apiKey) {
     console.error("LISICHKA_DIAG: OPENROUTER_API_KEY is missing");
     return res.status(500).json({
@@ -73,7 +77,9 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  const model = (process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini").trim();
+  const model = String(process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini")
+    .replace(/[^\x20-\x7E]/g, "")
+    .trim() || "openai/gpt-4o-mini";
 
   try {
     const incoming = Array.isArray(req.body && req.body.messages) ? req.body.messages : [];
@@ -102,13 +108,21 @@ module.exports = async function handler(req, res) {
       max_tokens: 2048
     });
 
+    // Заголовки только ASCII: кириллица в X-Title даёт ERR_INVALID_CHAR в Node.js
+    const siteUrl = String(process.env.OPENROUTER_SITE_URL || "https://mordovia-tourism.vercel.app")
+      .replace(/[^\x20-\x7E]/g, "")
+      .trim() || "https://mordovia-tourism.vercel.app";
+    const appName = String(process.env.OPENROUTER_APP_NAME || "Mordovia Lisichka")
+      .replace(/[^\x20-\x7E]/g, "")
+      .trim() || "Mordovia Lisichka";
+
     const result = await httpsRequest("https://openrouter.ai/api/v1/chat/completions", {
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        "HTTP-Referer": process.env.OPENROUTER_SITE_URL || "https://mordovia-tourism.vercel.app",
-        "X-Title": process.env.OPENROUTER_APP_NAME || "Мордовия впечатляет — Лисичка"
+        Authorization: "Bearer " + apiKey,
+        "HTTP-Referer": siteUrl,
+        "X-Title": appName
       },
       body: payload,
       timeout: 45000
